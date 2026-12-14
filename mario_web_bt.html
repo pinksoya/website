@@ -1,0 +1,1660 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>마이크로비트 AI 슈퍼마리오 게임 (Web Bluetooth)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: radial-gradient(circle at top, #1e293b 0%, #0f172a 70%, #020617 100%);
+      color: #f8fafc;
+      overflow-x: hidden;
+      user-select: none;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 1rem;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+    }
+    #serialLogBox::-webkit-scrollbar {
+      width: 6px;
+    }
+    #serialLogBox::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-between p-2 sm:p-4">
+
+  <!-- 상단 컨트롤 헤더 -->
+  <header class="w-full bg-slate-900/85 backdrop-blur-md border border-slate-700/70 rounded-2xl px-4 py-2.5 shadow-xl flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-3">
+      <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-rose-500 to-amber-500 flex items-center justify-center shadow-lg text-white font-black text-xl">
+        M
+      </div>
+      <div>
+        <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-white">마이크로비트 AI 슈퍼마리오</h1>
+        <div class="flex items-center gap-2 text-xs text-slate-400">
+          <span id="statusDot" class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span id="statusText">마이크로비트 Web Bluetooth 또는 키보드 연결 대기 중</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <button id="webBleHeaderBtn" onclick="window.connectMicrobitBLE()" class="px-3.5 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 font-bold text-xs sm:text-sm transition active:scale-95 cursor-pointer flex items-center gap-1.5">
+        <span>🔵 마이크로비트 직접 연결 (Web BLE)</span>
+      </button>
+
+      <button id="restartBtn" onclick="window.restartGame()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 font-semibold text-xs sm:text-sm transition active:scale-95 cursor-pointer">
+        🔄 다시하기
+      </button>
+
+      <button id="soundBtn" onclick="window.toggleSound()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 font-semibold text-xs sm:text-sm transition active:scale-95 cursor-pointer">
+        🔊 소리 ON
+      </button>
+    </div>
+  </header>
+
+  <!-- 메인 게임 캔버스 + 시작 전 Web Bluetooth 연결 및 신호 확인 오버레이 -->
+  <main class="w-full my-2 relative">
+    <div id="canvasWrapper" tabindex="0" class="relative p-1.5 rounded-2xl bg-gradient-to-b from-slate-700/60 to-slate-900/90 shadow-2xl border border-slate-700/60 focus:outline-none focus:ring-2 focus:ring-emerald-400/60">
+      <canvas id="gameCanvas" width="960" height="540"></canvas>
+
+      <!-- 시작 전 마이크로비트 Web Bluetooth 연결 & 신호 수신 확인 오버레이 -->
+      <div id="startOverlay" class="absolute inset-1.5 rounded-xl bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 z-10 overflow-y-auto">
+        <div class="w-full max-w-lg bg-slate-900/95 border border-emerald-500/40 rounded-2xl p-5 sm:p-6 shadow-2xl text-center space-y-4">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-300 text-xs font-bold">
+            🍄 STEP 1 · 마이크로비트 Web Bluetooth 연결 &amp; 신호 테스트
+          </div>
+
+          <h2 class="text-xl sm:text-2xl font-black text-white">마이크로비트를 연결하고 신호를 확인하세요</h2>
+          <p class="text-xs sm:text-sm text-slate-300 leading-relaxed">
+            PC 블루투스 설정 없이 아래 <strong class="text-sky-300">웹 블루투스 버튼</strong>으로 바로 연결하거나, 연결된 마이크로비트를 움직여 신호(<span class="font-mono text-emerald-300 font-bold">r, j, i, b, u</span>)를 확인하세요.
+          </p>
+
+          <!-- Web Bluetooth 직접 연결 버튼 영역 -->
+          <div class="p-3.5 rounded-xl bg-slate-950 border border-sky-500/40 space-y-2.5">
+            <button id="overlayBleBtn" onclick="window.connectMicrobitBLE()" class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 hover:from-sky-400 hover:to-cyan-300 text-slate-950 font-black text-sm sm:text-base shadow-lg shadow-sky-500/25 transition active:scale-95 cursor-pointer">
+              🔵 마이크로비트 웹 블루투스 연결하기
+            </button>
+            <p id="bleHelperText" class="text-[11px] text-slate-400 leading-relaxed">
+              * <strong class="text-amber-300">중요:</strong> CreateAI 탭과 동시에 연결할 수 없습니다. CreateAI 연결을 끊거나 마이크로비트 뒷면 <strong class="text-white">Reset 버튼</strong>을 누른 뒤 연결하세요!
+            </p>
+
+            <!-- iframe / blob 보안 정책 회피용 원클릭 새 창 열기 & HTML 저장 -->
+            <div id="iframeFallbackBox" class="pt-1 flex flex-col sm:flex-row items-center justify-center gap-2">
+              <button onclick="window.openInStandaloneWindow()" class="w-full sm:w-auto px-4 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black transition cursor-pointer shadow-md">
+                🚀 Web Bluetooth 전용 새 창으로 열기
+              </button>
+              <button onclick="window.downloadStandaloneHtml()" class="w-full sm:w-auto px-4 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-bold transition cursor-pointer">
+                💾 HTML 파일 저장
+              </button>
+            </div>
+          </div>
+
+          <!-- 실시간 신호 수신 상태 표시 박스 -->
+          <div id="signalCheckBox" class="p-3.5 rounded-xl bg-slate-950 border border-slate-700/80 flex flex-col items-center justify-center gap-1 transition-all">
+            <span id="signalBadge" class="px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold">
+              ⏳ 신호 대기 중... (마이크로비트를 움직여 보세요)
+            </span>
+            <div id="lastSignalDisplay" class="text-xl sm:text-2xl font-black font-mono text-slate-500 tracking-wider">
+              -
+            </div>
+            <span id="signalCountText" class="text-[11px] text-slate-400">수신된 신호: 0회</span>
+          </div>
+
+          <button id="startGameBtn" onclick="window.startMarioGame()" class="w-full py-3.5 px-6 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 hover:from-rose-400 hover:to-amber-400 text-white font-black text-base shadow-lg shadow-rose-500/25 transition transform active:scale-95 cursor-pointer">
+            🚀 게임 시작하기
+          </button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- 하단 수신 데이터 로그 전용 패널 -->
+  <section class="w-full bg-slate-900/85 backdrop-blur-md border border-slate-700/70 rounded-2xl px-4 py-2.5 shadow-xl">
+    <div class="flex items-center justify-between mb-1.5">
+      <span class="text-xs font-bold text-slate-300 tracking-wide">🔵/⌨️ 마이크로비트 수신 데이터 로그 (Web Bluetooth &amp; 키보드)</span>
+      <button onclick="window.clearSerialLog()" class="text-[11px] text-slate-400 hover:text-slate-200 px-2 py-0.5 rounded bg-slate-800 border border-slate-700 cursor-pointer">
+        로그 지우기
+      </button>
+    </div>
+    <div id="serialLogBox" class="h-16 overflow-y-auto bg-slate-950/90 border border-slate-800 rounded-xl px-3 py-1.5 font-mono text-xs text-emerald-400 space-y-0.5">
+      <div class="text-slate-500">마이크로비트 V2를 웹 블루투스 또는 키보드로 연결하면 수신 데이터가 표시됩니다...</div>
+    </div>
+  </section>
+
+  <!-- 마이크로비트 V2 Web Bluetooth & 키보드 입력 수신 스크립트 -->
+  <script>
+    (function () {
+      let receivedSignalCount = 0;
+      let bleDevice = null;
+      let lastAccelTime = 0;
+
+      function updateFocusStatus(hasFocus) {
+        const dot = document.getElementById('statusDot');
+        const label = document.getElementById('statusText');
+        if (!dot || !label) return;
+        if (bleDevice && bleDevice.gatt && bleDevice.gatt.connected) {
+          dot.className = 'inline-block w-2.5 h-2.5 rounded-full bg-sky-400 animate-pulse';
+          label.textContent = `Web Bluetooth 연결됨 (${bleDevice.name})`;
+          return;
+        }
+        if (hasFocus) {
+          dot.className = 'inline-block w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse';
+          label.textContent = '마이크로비트 입력 수신 활성';
+        } else {
+          dot.className = 'inline-block w-2.5 h-2.5 rounded-full bg-amber-400';
+          label.textContent = '게임 화면을 한 번 클릭하면 키 입력이 활성화됩니다';
+        }
+      }
+
+      function updateSignalCheckUI(keyChar) {
+        receivedSignalCount += 1;
+        const box = document.getElementById('signalCheckBox');
+        const badge = document.getElementById('signalBadge');
+        const display = document.getElementById('lastSignalDisplay');
+        const countText = document.getElementById('signalCountText');
+        const startBtn = document.getElementById('startGameBtn');
+
+        const actionNames = {
+          r: '🏃 앞으로 달리기 (r)',
+          j: '🦘 점프 (j)',
+          i: '🧍 멈추기 (i)',
+          b: '⬅️ 뒤로 가기 (b)',
+          u: '⬇️ 아래로 내려가기 (u)',
+          d: '⬇️ 아래로 내려가기 (d)'
+        };
+
+        if (box) {
+          box.className = 'p-3.5 rounded-xl bg-emerald-950/40 border border-emerald-400/60 flex flex-col items-center justify-center gap-1 transition-all';
+        }
+        if (badge) {
+          badge.className = 'px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold';
+          badge.textContent = '✅ 마이크로비트 신호 정상 수신 중!';
+        }
+        if (display) {
+          display.className = 'text-xl sm:text-2xl font-black font-mono text-emerald-300 tracking-wide';
+          display.textContent = actionNames[keyChar] || keyChar;
+        }
+        if (countText) {
+          countText.textContent = `수신된 신호: ${receivedSignalCount}회 · 이제 시작 버튼을 누르세요!`;
+        }
+        if (startBtn) {
+          startBtn.className = 'w-full py-3.5 px-6 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-400 hover:from-emerald-300 hover:to-teal-300 text-slate-950 font-black text-base shadow-lg shadow-emerald-500/30 transition transform active:scale-95 cursor-pointer';
+        }
+      }
+
+      window.resetSignalCheckUI = function () {
+        receivedSignalCount = 0;
+        const box = document.getElementById('signalCheckBox');
+        const badge = document.getElementById('signalBadge');
+        const display = document.getElementById('lastSignalDisplay');
+        const countText = document.getElementById('signalCountText');
+        const startBtn = document.getElementById('startGameBtn');
+
+        if (box) box.className = 'p-3.5 rounded-xl bg-slate-950 border border-slate-700/80 flex flex-col items-center justify-center gap-1 transition-all';
+        if (badge) {
+          badge.className = 'px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold';
+          badge.textContent = '⏳ 신호 대기 중... (마이크로비트를 움직여 보세요)';
+        }
+        if (display) {
+          display.className = 'text-2xl font-black font-mono text-slate-500 tracking-wider';
+          display.textContent = '-';
+        }
+        if (countText) countText.textContent = '수신된 신호: 0회';
+        if (startBtn) {
+          startBtn.className = 'w-full py-3.5 px-6 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 hover:from-rose-400 hover:to-amber-400 text-white font-black text-base shadow-lg shadow-rose-500/25 transition transform active:scale-95 cursor-pointer';
+        }
+      };
+
+      window.appendSerialLog = function (rawLine) {
+        const box = document.getElementById('serialLogBox');
+        if (!box) return;
+        if (box.firstElementChild && box.firstElementChild.classList.contains('text-slate-500')) {
+          box.innerHTML = '';
+        }
+        const now = new Date();
+        const ts = now.toTimeString().split(' ')[0];
+        const row = document.createElement('div');
+        row.textContent = `[${ts}] ${rawLine}`;
+        box.appendChild(row);
+        while (box.children.length > 30) {
+          box.removeChild(box.firstChild);
+        }
+        box.scrollTop = box.scrollHeight;
+      };
+
+      window.clearSerialLog = function () {
+        const box = document.getElementById('serialLogBox');
+        if (box) {
+          box.innerHTML = '<div class="text-slate-500">로그가 초기화되었습니다.</div>';
+        }
+      };
+
+      // iframe 보안 제한 회피용 새 창 열기 및 HTML 파일 저장
+      window.openInStandaloneWindow = function () {
+        const htmlContent = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+        const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        window.open(url, '_blank', 'noopener,noreferrer');
+      };
+
+      window.downloadStandaloneHtml = function () {
+        const htmlContent = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+        const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'microbit_super_mario_ble.html';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      };
+
+      // 마이크로비트 Web Bluetooth 직접 연결 (MakeCode UART + CreateAI 가속도계 지원)
+      window.connectMicrobitBLE = async function () {
+        const helperText = document.getElementById('bleHelperText');
+        const fallbackBox = document.getElementById('iframeFallbackBox');
+        const headerBtn = document.getElementById('webBleHeaderBtn');
+        const overlayBtn = document.getElementById('overlayBleBtn');
+
+        if (!navigator.bluetooth) {
+          if (helperText) {
+            helperText.innerHTML = '<span class="text-amber-300 font-bold">⚠️ 현재 브라우저 또는 iframe 환경에서는 Web Bluetooth가 제한되어 있습니다. 아래 버튼으로 새 창에서 열어주세요!</span>';
+          }
+          if (fallbackBox) fallbackBox.classList.remove('hidden');
+          return;
+        }
+
+        try {
+          if (helperText) {
+            helperText.innerHTML = '<span class="text-sky-300 font-bold">🔍 주변의 BBC micro:bit를 검색 중입니다... 팝업 창에서 보드를 선택하세요!</span>';
+          }
+
+          const UART_SERVICE = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+          const UART_TX_CHAR = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
+          const ACCEL_SERVICE = 'e95d0753-251d-470a-a062-fa1922dfa9a8';
+          const ACCEL_DATA_CHAR = 'e95dca4b-251d-470a-a062-fa1922dfa9a8';
+          const DEVICE_INFO_SERVICE = '0000180a-0000-1000-8000-00805f9b34fb';
+          const LED_SERVICE = 'e95dd91d-251d-470a-a062-fa1922dfa9a8';
+          const BUTTON_SERVICE = 'e95d9882-251d-470a-a062-fa1922dfa9a8';
+
+          bleDevice = await navigator.bluetooth.requestDevice({
+            filters: [{ namePrefix: 'BBC micro:bit' }],
+            optionalServices: [
+              UART_SERVICE,
+              ACCEL_SERVICE,
+              DEVICE_INFO_SERVICE,
+              LED_SERVICE,
+              BUTTON_SERVICE
+            ]
+          });
+
+          bleDevice.addEventListener('gattserverdisconnected', () => {
+            updateFocusStatus(document.hasFocus());
+            window.appendSerialLog('BLE 연결이 해제되었습니다.');
+          });
+
+          const server = await bleDevice.gatt.connect();
+          let modeLabel = '';
+
+          // 1) MakeCode UART 블루투스 문자열 수신 (r, j, i, b, u, d)
+          try {
+            const uartService = await server.getPrimaryService(UART_SERVICE);
+            const txChar = await uartService.getCharacteristic(UART_TX_CHAR);
+            await txChar.startNotifications();
+            txChar.addEventListener('characteristicvaluechanged', (event) => {
+              const decoder = new TextDecoder('utf-8');
+              const rawStr = decoder.decode(event.target.value).trim().toLowerCase();
+              if (!rawStr) return;
+              const cmd = rawStr.charAt(0);
+              window.appendSerialLog(`BLE UART: ${rawStr}`);
+              updateSignalCheckUI(cmd);
+              if (typeof window.handleMicrobitCommand === 'function') {
+                window.handleMicrobitCommand(rawStr);
+              }
+            });
+            modeLabel = 'UART';
+          } catch (e) {}
+
+          // 2) CreateAI 가속도계 센서 수신 (좌우 기울기 r/b, 흔들기 j, 숙이기 u, 수평 i)
+          try {
+            const accelService = await server.getPrimaryService(ACCEL_SERVICE);
+            const accelChar = await accelService.getCharacteristic(ACCEL_DATA_CHAR);
+            await accelChar.startNotifications();
+            accelChar.addEventListener('characteristicvaluechanged', (event) => {
+              const dv = event.target.value;
+              if (dv.byteLength < 6) return;
+              const x = dv.getInt16(0, true);
+              const y = dv.getInt16(2, true);
+              const z = dv.getInt16(4, true);
+              const now = Date.now();
+              if (now - lastAccelTime < 220) return;
+
+              const mag = Math.hypot(x, y, z);
+              let cmd = 'i';
+              if (mag > 1850) {
+                cmd = 'j';
+              } else if (x > 380) {
+                cmd = 'r';
+              } else if (x < -380) {
+                cmd = 'b';
+              } else if (y > 480) {
+                cmd = 'u';
+              } else {
+                cmd = 'i';
+              }
+
+              lastAccelTime = now;
+              window.appendSerialLog(`BLE 센서: ${cmd}`);
+              updateSignalCheckUI(cmd);
+              if (typeof window.handleMicrobitCommand === 'function') {
+                window.handleMicrobitCommand(cmd);
+              }
+            });
+            modeLabel = modeLabel ? 'UART + 가속도계' : 'CreateAI 가속도계';
+          } catch (e) {}
+
+          if (headerBtn) {
+            headerBtn.className = 'px-3.5 py-2 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 font-bold text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer';
+            headerBtn.innerHTML = `<span>🟢 ${bleDevice.name} 연결됨</span>`;
+          }
+          if (overlayBtn) {
+            overlayBtn.className = 'w-full py-3 px-4 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 font-black text-sm sm:text-base cursor-pointer';
+            overlayBtn.textContent = `🟢 ${bleDevice.name} (${modeLabel}) 연결 완료!`;
+          }
+          if (helperText) {
+            helperText.innerHTML = '<span class="text-emerald-300 font-bold">✅ 연결 성공! 이제 마이크로비트를 움직여 아래 신호가 바뀌는지 확인하세요.</span>';
+          }
+
+          updateFocusStatus(true);
+          window.appendSerialLog(`연결 완료: ${bleDevice.name} (${modeLabel})`);
+        } catch (err) {
+          const msg = String(err && err.message ? err.message : err);
+          if (msg.includes('permissions policy') || msg.includes('disallowed')) {
+            if (helperText) {
+              helperText.innerHTML = '<span class="text-amber-300 font-bold">⚠️ 구글 사이트 iframe 보안 정책으로 Web Bluetooth가 차단되었습니다. 아래 버튼으로 새 창에서 열면 바로 연결됩니다!</span>';
+            }
+            if (fallbackBox) fallbackBox.classList.remove('hidden');
+          } else if (helperText) {
+            helperText.innerHTML = `<span class="text-rose-300">연결 취소 또는 오류: ${msg}</span>`;
+          }
+        }
+      };
+
+      window.addEventListener('keydown', function (e) {
+        if (e.ctrlKey || e.altKey || e.metaKey) return;
+
+        const codeMap = {
+          KeyR: 'r',
+          KeyJ: 'j',
+          KeyI: 'i',
+          KeyB: 'b',
+          KeyU: 'u',
+          KeyD: 'd'
+        };
+
+        const korToEngMap = {
+          'ㄱ': 'r',
+          'ㄲ': 'r',
+          'ㅓ': 'j',
+          'ㅑ': 'i',
+          'ㅠ': 'b',
+          'ㅕ': 'u',
+          'ㅇ': 'd'
+        };
+
+        const rawKey = e.key || '';
+        const lowerKey = rawKey.length === 1 ? rawKey.toLowerCase() : '';
+        const mapped = codeMap[e.code] || korToEngMap[rawKey] || lowerKey;
+        if (!['r', 'j', 'i', 'b', 'u', 'd'].includes(mapped)) return;
+
+        e.preventDefault();
+        if (e.repeat && mapped === 'j') return;
+
+        updateFocusStatus(true);
+        window.appendSerialLog(mapped);
+        updateSignalCheckUI(mapped);
+
+        if (typeof window.handleMicrobitCommand === 'function') {
+          window.handleMicrobitCommand(mapped);
+        }
+      }, true);
+
+      document.addEventListener('pointerdown', function () {
+        window.focus();
+        const wrapper = document.getElementById('canvasWrapper');
+        if (wrapper) wrapper.focus();
+        updateFocusStatus(true);
+      });
+
+      window.addEventListener('focus', () => updateFocusStatus(true));
+      window.addEventListener('blur', () => updateFocusStatus(false));
+
+      window.addEventListener('load', () => {
+        window.focus();
+        updateFocusStatus(document.hasFocus());
+      });
+    })();
+  </script>
+
+  <!-- 슈퍼마리오 2.5D 게임 엔진 (원본 100% 유지) -->
+  <script>
+    (function () {
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+
+      const VIRTUAL_W = 960;
+      const VIRTUAL_H = 540;
+      const WORLD_ZOOM = 1.35;
+      const VIEW_W = VIRTUAL_W / WORLD_ZOOM;
+      const VIEW_H = VIRTUAL_H / WORLD_ZOOM;
+      const GROUND_Y = 342;
+      const TILE = 32;
+
+      const SFX = {
+        enabled: true,
+        ctx: null,
+        bgmTimer: null,
+        bgmStep: 0,
+        init() {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) this.ctx = new AudioCtx();
+          }
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume();
+          }
+        },
+        startBGM() {
+          this.init();
+          if (this.bgmTimer) return;
+          // 경쾌한 닌텐도 오버월드 스타일 멜로디 & 베이스 패턴 (8분음표 루프)
+          const overworldLead = [
+            659, 659, 0, 659, 0, 523, 659, 0,
+            784, 0, 0, 0, 392, 0, 0, 0,
+            523, 0, 0, 392, 0, 0, 330, 0,
+            440, 0, 494, 0, 466, 440, 0, 0,
+            392, 659, 784, 880, 0, 698, 784, 0,
+            659, 0, 523, 587, 494, 0, 0, 0
+          ];
+          const overworldBass = [
+            131, 0, 196, 0, 131, 0, 196, 0,
+            196, 0, 247, 0, 196, 0, 147, 0,
+            131, 0, 196, 0, 131, 0, 165, 0,
+            175, 0, 196, 0, 185, 175, 0, 147,
+            131, 165, 196, 220, 0, 175, 196, 0,
+            165, 0, 131, 147, 196, 0, 147, 0
+          ];
+          const undergroundLead = [
+            262, 523, 220, 440, 233, 466, 0, 0,
+            262, 523, 220, 440, 233, 466, 0, 0,
+            175, 349, 147, 294, 156, 311, 0, 0,
+            175, 349, 147, 294, 156, 311, 0, 0
+          ];
+
+          this.bgmTimer = setInterval(() => {
+            if (!this.enabled || !this.ctx || game.status !== 'playing') return;
+            const isSub = game.inSubLevel;
+            const leadArr = isSub ? undergroundLead : overworldLead;
+            const idx = this.bgmStep % leadArr.length;
+            const leadFreq = leadArr[idx];
+            const bassFreq = isSub ? 0 : overworldBass[idx % overworldBass.length];
+
+            if (leadFreq > 0) {
+              this.tone(leadFreq, null, 0.13, isSub ? 'triangle' : 'square', 0.032);
+            }
+            if (bassFreq > 0) {
+              this.tone(bassFreq, null, 0.14, 'triangle', 0.045);
+            }
+            this.bgmStep += 1;
+          }, 165);
+        },
+        tone(freq, endFreq, duration, type = 'square', gainVal = 0.08) {
+          if (!this.enabled) return;
+          try {
+            this.init();
+            if (!this.ctx) return;
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, now);
+            if (endFreq) {
+              osc.frequency.exponentialRampToValueAtTime(endFreq, now + duration);
+            }
+            gain.gain.setValueAtTime(gainVal, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + duration);
+          } catch (e) {}
+        },
+        jump() {
+          this.tone(240, 560, 0.16, 'square', 0.08);
+        },
+        coin() {
+          this.tone(988, 1319, 0.12, 'sine', 0.1);
+        },
+        bump() {
+          this.tone(160, 90, 0.1, 'triangle', 0.11);
+        },
+        stomp() {
+          this.tone(320, 110, 0.14, 'square', 0.1);
+        },
+        warp() {
+          this.tone(420, 140, 0.28, 'sawtooth', 0.08);
+        },
+        hurt() {
+          this.tone(300, 95, 0.28, 'sawtooth', 0.11);
+        },
+        clear() {
+          this.tone(523, 784, 0.18, 'triangle', 0.11);
+          setTimeout(() => this.tone(659, 1046, 0.28, 'triangle', 0.11), 160);
+        }
+      };
+
+      window.toggleSound = function () {
+        SFX.enabled = !SFX.enabled;
+        if (SFX.enabled) SFX.startBGM();
+        const btn = document.getElementById('soundBtn');
+        if (btn) btn.textContent = SFX.enabled ? '🔊 소리 ON' : '🔇 소리 OFF';
+      };
+
+      function buildStages() {
+        return [
+          {
+            name: 'WORLD 1-1 · 푸른 초원',
+            theme: 'day',
+            length: 3100,
+            pits: [
+              { x1: 770, x2: 890 },
+              { x1: 1620, x2: 1750 },
+              { x1: 2420, x2: 2540 }
+            ],
+            pipes: [
+              { x: 470, w: 64, h: 66, warpToSub: true },
+              { x: 1180, w: 64, h: 80, warpToSub: false },
+              { x: 2060, w: 64, h: 72, warpToSub: false }
+            ],
+            blocks: [
+              { x: 290, y: 222, type: 'question', hit: false, bounce: 0 },
+              { x: 322, y: 222, type: 'brick', hit: false, bounce: 0 },
+              { x: 354, y: 222, type: 'question', hit: false, bounce: 0 },
+              { x: 960, y: 218, type: 'brick', hit: false, bounce: 0 },
+              { x: 992, y: 218, type: 'question', hit: false, bounce: 0 },
+              { x: 1024, y: 218, type: 'brick', hit: false, bounce: 0 },
+              { x: 1410, y: 196, type: 'question', hit: false, bounce: 0 },
+              { x: 1850, y: 222, type: 'brick', hit: false, bounce: 0 },
+              { x: 1882, y: 222, type: 'question', hit: false, bounce: 0 },
+              { x: 2240, y: 212, type: 'question', hit: false, bounce: 0 }
+            ],
+            coins: [
+              { x: 335, y: 176, collected: false },
+              { x: 630, y: 288, collected: false },
+              { x: 675, y: 288, collected: false },
+              { x: 820, y: 235, collected: false },
+              { x: 1320, y: 288, collected: false },
+              { x: 1365, y: 288, collected: false },
+              { x: 1685, y: 230, collected: false },
+              { x: 2480, y: 235, collected: false },
+              { x: 2660, y: 288, collected: false },
+              { x: 2705, y: 288, collected: false }
+            ],
+            enemies: [
+              { x: 680, y: GROUND_Y - 32, vx: -34, minX: 550, maxX: 740, alive: true, squishTimer: 0 },
+              { x: 1450, y: GROUND_Y - 32, vx: -36, minX: 1270, maxX: 1590, alive: true, squishTimer: 0 },
+              { x: 2280, y: GROUND_Y - 32, vx: -38, minX: 2150, maxX: 2390, alive: true, squishTimer: 0 }
+            ],
+            flagX: 2920,
+            subLevel: {
+              name: 'UNDERGROUND · 비밀 동굴',
+              theme: 'underground',
+              length: 1120,
+              returnX: 560,
+              pits: [],
+              pipes: [
+                { x: 960, w: 68, h: 74, exitToOverworld: true }
+              ],
+              blocks: [
+                { x: 320, y: 214, type: 'question', hit: false, bounce: 0 },
+                { x: 352, y: 214, type: 'question', hit: false, bounce: 0 },
+                { x: 620, y: 208, type: 'brick', hit: false, bounce: 0 },
+                { x: 652, y: 208, type: 'question', hit: false, bounce: 0 }
+              ],
+              coins: [
+                { x: 240, y: 288, collected: false },
+                { x: 285, y: 288, collected: false },
+                { x: 330, y: 288, collected: false },
+                { x: 375, y: 288, collected: false },
+                { x: 420, y: 288, collected: false },
+                { x: 520, y: 238, collected: false },
+                { x: 565, y: 238, collected: false },
+                { x: 750, y: 288, collected: false },
+                { x: 795, y: 288, collected: false },
+                { x: 840, y: 288, collected: false }
+              ],
+              enemies: []
+            }
+          },
+          {
+            name: 'WORLD 1-2 · 노을빛 언덕',
+            theme: 'sunset',
+            length: 3300,
+            pits: [
+              { x1: 680, x2: 810 },
+              { x1: 1420, x2: 1560 },
+              { x1: 2180, x2: 2320 },
+              { x1: 2740, x2: 2860 }
+            ],
+            pipes: [
+              { x: 430, w: 64, h: 66, warpToSub: true },
+              { x: 1120, w: 64, h: 82, warpToSub: false },
+              { x: 1920, w: 64, h: 74, warpToSub: false }
+            ],
+            blocks: [
+              { x: 260, y: 222, type: 'question', hit: false, bounce: 0 },
+              { x: 890, y: 218, type: 'brick', hit: false, bounce: 0 },
+              { x: 922, y: 218, type: 'question', hit: false, bounce: 0 },
+              { x: 954, y: 218, type: 'brick', hit: false, bounce: 0 },
+              { x: 1680, y: 214, type: 'question', hit: false, bounce: 0 },
+              { x: 1712, y: 214, type: 'question', hit: false, bounce: 0 },
+              { x: 2480, y: 218, type: 'brick', hit: false, bounce: 0 },
+              { x: 2512, y: 218, type: 'question', hit: false, bounce: 0 }
+            ],
+            coins: [
+              { x: 570, y: 288, collected: false },
+              { x: 615, y: 288, collected: false },
+              { x: 745, y: 230, collected: false },
+              { x: 1270, y: 288, collected: false },
+              { x: 1490, y: 230, collected: false },
+              { x: 1790, y: 288, collected: false },
+              { x: 2250, y: 230, collected: false },
+              { x: 2800, y: 230, collected: false }
+            ],
+            enemies: [
+              { x: 610, y: GROUND_Y - 32, vx: -36, minX: 510, maxX: 660, alive: true, squishTimer: 0 },
+              { x: 1320, y: GROUND_Y - 32, vx: -40, minX: 1200, maxX: 1400, alive: true, squishTimer: 0 },
+              { x: 1810, y: GROUND_Y - 32, vx: -38, minX: 1600, maxX: 1900, alive: true, squishTimer: 0 },
+              { x: 2590, y: GROUND_Y - 32, vx: -42, minX: 2360, maxX: 2710, alive: true, squishTimer: 0 }
+            ],
+            flagX: 3120,
+            subLevel: {
+              name: 'UNDERGROUND · 황금 동굴',
+              theme: 'underground',
+              length: 1120,
+              returnX: 520,
+              pits: [],
+              pipes: [{ x: 960, w: 68, h: 74, exitToOverworld: true }],
+              blocks: [
+                { x: 340, y: 212, type: 'question', hit: false, bounce: 0 },
+                { x: 372, y: 212, type: 'question', hit: false, bounce: 0 },
+                { x: 404, y: 212, type: 'question', hit: false, bounce: 0 }
+              ],
+              coins: [
+                { x: 250, y: 288, collected: false },
+                { x: 300, y: 288, collected: false },
+                { x: 350, y: 288, collected: false },
+                { x: 400, y: 288, collected: false },
+                { x: 560, y: 242, collected: false },
+                { x: 610, y: 242, collected: false },
+                { x: 760, y: 288, collected: false },
+                { x: 810, y: 288, collected: false }
+              ],
+              enemies: []
+            }
+          }
+        ];
+      }
+
+      const game = {
+        stages: buildStages(),
+        stageIndex: 0,
+        inSubLevel: false,
+        lives: 5,
+        coins: 0,
+        score: 0,
+        cameraX: 0,
+        status: 'ready', // 'ready' | 'playing' | 'stageClear' | 'gameOver' | 'allClear'
+        statusTimer: 0,
+        cliffAutoStop: true,
+        particles: [],
+        floatingTexts: []
+      };
+
+      const player = {
+        x: 90,
+        y: GROUND_Y - 40,
+        w: 28,
+        h: 40,
+        vx: 0,
+        vy: 0,
+        facing: 1,
+        onGround: false,
+        coyoteTimer: 0,
+        jumpBuffer: 0,
+        invulnTimer: 0,
+        walkAnim: 0,
+        moveCmd: 'idle',
+        ducking: false,
+        duckTimer: 0,
+        warpAnim: null,
+        airBoostDir: 0
+      };
+
+      function getCurrentLevel() {
+        const st = game.stages[game.stageIndex];
+        return game.inSubLevel ? st.subLevel : st;
+      }
+
+      function resetPlayerPosition(xPos = 90) {
+        player.x = xPos;
+        player.y = GROUND_Y - 40;
+        player.w = 28;
+        player.h = 40;
+        player.vx = 0;
+        player.vy = 0;
+        player.onGround = true;
+        player.coyoteTimer = 0.15;
+        player.jumpBuffer = 0;
+        player.ducking = false;
+        player.duckTimer = 0;
+        player.warpAnim = null;
+        player.airBoostDir = 0;
+      }
+
+      function resetMarioWorld(targetStatus) {
+        game.stages = buildStages();
+        game.stageIndex = 0;
+        game.inSubLevel = false;
+        game.lives = 5;
+        game.coins = 0;
+        game.score = 0;
+        game.cameraX = 0;
+        game.status = targetStatus;
+        game.statusTimer = 0;
+        game.particles = [];
+        game.floatingTexts = [];
+        player.moveCmd = 'idle';
+        player.invulnTimer = 0;
+        resetPlayerPosition(90);
+      }
+
+      // 시작 버튼 클릭 시 본 게임 시작
+      window.startMarioGame = function () {
+        SFX.init();
+        SFX.startBGM();
+        SFX.coin();
+        const overlay = document.getElementById('startOverlay');
+        if (overlay) overlay.classList.add('hidden');
+        resetMarioWorld('playing');
+      };
+
+      // 다시하기 버튼 클릭 시 대기 화면으로 초기화
+      window.restartGame = function () {
+        const overlay = document.getElementById('startOverlay');
+        if (overlay) overlay.classList.remove('hidden');
+        if (typeof window.resetSignalCheckUI === 'function') {
+          window.resetSignalCheckUI();
+        }
+        resetMarioWorld('ready');
+      };
+
+      function spawnParticles(x, y, color, count = 8, speed = 130) {
+        for (let i = 0; i < count; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const spd = (0.35 + Math.random() * 0.65) * speed;
+          game.particles.push({
+            x,
+            y,
+            vx: Math.cos(angle) * spd,
+            vy: Math.sin(angle) * spd - 45,
+            size: 3 + Math.random() * 3.5,
+            color,
+            life: 0.38 + Math.random() * 0.25,
+            maxLife: 0.63
+          });
+        }
+      }
+
+      function addFloatingText(x, y, text, color = '#fde047') {
+        game.floatingTexts.push({ x, y, text, color, life: 0.85 });
+      }
+
+      window.handleMicrobitCommand = function (raw) {
+        const cmd = String(raw).trim().toLowerCase();
+        if (!cmd) return;
+
+        // 시작 전 대기 화면에서는 제자리 점프/방향 전환 미리보기만 실행
+        if (game.status === 'ready') {
+          if (cmd === 'run' || cmd === 'r') {
+            player.facing = 1;
+          } else if (cmd === 'back' || cmd === 'b') {
+            player.facing = -1;
+          } else if ((cmd === 'jump' || cmd === 'j') && player.onGround) {
+            player.vy = -260;
+            player.onGround = false;
+            SFX.jump();
+          }
+          return;
+        }
+
+        if (game.status === 'gameOver' || game.status === 'allClear') {
+          if (cmd === 'jump' || cmd === 'j') {
+            window.startMarioGame();
+          }
+          return;
+        }
+
+        if (player.warpAnim) return;
+
+        if (cmd === 'run' || cmd === 'r') {
+          player.moveCmd = 'run';
+          player.ducking = false;
+          player.h = 40;
+          if (!player.onGround) player.airBoostDir = 1;
+        } else if (cmd === 'back' || cmd === 'b') {
+          player.moveCmd = 'back';
+          player.ducking = false;
+          player.h = 40;
+          if (!player.onGround) player.airBoostDir = -1;
+        } else if (cmd === 'idle' || cmd === 'i') {
+          player.moveCmd = 'idle';
+        } else if (cmd === 'jump' || cmd === 'j') {
+          player.jumpBuffer = 0.24;
+          player.ducking = false;
+          player.h = 40;
+        } else if (cmd === 'under' || cmd === 'u' || cmd === 'down' || cmd === 'd') {
+          const level = getCurrentLevel();
+          const standingPipe = level.pipes.find(p => {
+            const pTop = GROUND_Y - p.h;
+            const onTopY = Math.abs(player.y + player.h - pTop) <= 8;
+            const withinX = (player.x + player.w * 0.5) >= p.x && (player.x + player.w * 0.5) <= (p.x + p.w);
+            return onTopY && withinX && (p.warpToSub || p.exitToOverworld);
+          });
+
+          if (standingPipe && player.onGround) {
+            SFX.warp();
+            player.moveCmd = 'idle';
+            player.vx = 0;
+            player.warpAnim = {
+              timer: 0.5,
+              target: standingPipe.warpToSub ? 'sub' : 'overworld',
+              pipe: standingPipe
+            };
+          } else if (player.onGround) {
+            player.ducking = true;
+            player.duckTimer = 0.65;
+            if (player.h === 40) {
+              player.y += 14;
+              player.h = 26;
+            }
+          }
+        }
+      };
+
+      function isOverPit(xPos, level) {
+        if (!level.pits) return false;
+        return level.pits.some(p => xPos > p.x1 + 5 && xPos < p.x2 - 5);
+      }
+
+      function rectsOverlap(a, b) {
+        return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+      }
+
+      function hurtPlayer() {
+        if (player.invulnTimer > 0) return;
+        SFX.hurt();
+        game.lives -= 1;
+        spawnParticles(player.x + player.w / 2, player.y + player.h / 2, '#f43f5e', 14, 150);
+        if (game.lives <= 0) {
+          game.status = 'gameOver';
+        } else {
+          player.invulnTimer = 2.0;
+          player.vy = -240;
+          player.onGround = false;
+        }
+      }
+
+      function update(dt) {
+        // 대기('ready') 상태에서도 제자리 점프 미리보기 중력은 동작
+        if (game.status === 'ready') {
+          if (!player.onGround) {
+            player.vy += 1080 * dt;
+            player.y += player.vy * dt;
+            if (player.y >= GROUND_Y - player.h) {
+              player.y = GROUND_Y - player.h;
+              player.vy = 0;
+              player.onGround = true;
+            }
+          }
+          return;
+        }
+
+        for (let i = game.particles.length - 1; i >= 0; i--) {
+          const p = game.particles[i];
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vy += 380 * dt;
+          p.life -= dt;
+          if (p.life <= 0) game.particles.splice(i, 1);
+        }
+        for (let i = game.floatingTexts.length - 1; i >= 0; i--) {
+          const ft = game.floatingTexts[i];
+          ft.y -= 36 * dt;
+          ft.life -= dt;
+          if (ft.life <= 0) game.floatingTexts.splice(i, 1);
+        }
+
+        if (game.status === 'stageClear') {
+          game.statusTimer -= dt;
+          if (game.statusTimer <= 0) {
+            if (game.stageIndex + 1 < game.stages.length) {
+              game.stageIndex += 1;
+              game.inSubLevel = false;
+              game.status = 'playing';
+              game.cameraX = 0;
+              resetPlayerPosition(90);
+            } else {
+              game.status = 'allClear';
+            }
+          }
+          return;
+        }
+
+        if (game.status !== 'playing') return;
+
+        const level = getCurrentLevel();
+
+        if (player.warpAnim) {
+          player.warpAnim.timer -= dt;
+          player.y += 45 * dt;
+          if (player.warpAnim.timer <= 0) {
+            const target = player.warpAnim.target;
+            player.warpAnim = null;
+            if (target === 'sub') {
+              game.inSubLevel = true;
+              game.cameraX = 0;
+              resetPlayerPosition(110);
+            } else {
+              game.inSubLevel = false;
+              const mainSt = game.stages[game.stageIndex];
+              resetPlayerPosition(mainSt.subLevel.returnX || 560);
+              game.cameraX = Math.max(0, player.x - VIEW_W * 0.35);
+            }
+          }
+          return;
+        }
+
+        if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - dt);
+        if (player.coyoteTimer > 0) player.coyoteTimer = Math.max(0, player.coyoteTimer - dt);
+        if (player.jumpBuffer > 0) player.jumpBuffer = Math.max(0, player.jumpBuffer - dt);
+        if (player.ducking) {
+          player.duckTimer -= dt;
+          if (player.duckTimer <= 0) {
+            player.ducking = false;
+            player.y -= 14;
+            player.h = 40;
+          }
+        }
+
+        for (const b of level.blocks) {
+          if (b.bounce > 0) b.bounce = Math.max(0, b.bounce - dt * 48);
+        }
+
+        const RUN_SPEED = 95;
+        let targetVx = 0;
+        if (!player.ducking) {
+          if (player.moveCmd === 'run') {
+            targetVx = RUN_SPEED;
+            player.facing = 1;
+          } else if (player.moveCmd === 'back') {
+            targetVx = -RUN_SPEED;
+            player.facing = -1;
+          }
+        }
+
+        if (player.jumpBuffer > 0 && player.coyoteTimer > 0) {
+          player.vy = -485;
+          player.onGround = false;
+          player.coyoteTimer = 0;
+          player.jumpBuffer = 0;
+          player.ducking = false;
+          player.h = 40;
+          player.airBoostDir = player.moveCmd === 'back' ? -1 : 1;
+          player.vx = player.airBoostDir * (RUN_SPEED * 1.65);
+          SFX.jump();
+          spawnParticles(player.x + player.w / 2, player.y + player.h, '#e2e8f0', 6, 85);
+        }
+
+        if (!player.onGround && player.airBoostDir !== 0) {
+          targetVx = player.airBoostDir * (RUN_SPEED * 1.55);
+        }
+
+        player.vx += (targetVx - player.vx) * Math.min(1, dt * 13);
+
+        if (game.cliffAutoStop && player.onGround && Math.abs(player.vx) > 5) {
+          const lookAheadX = player.vx > 0 ? player.x + player.w + 8 : player.x - 8;
+          if (isOverPit(lookAheadX, level)) {
+            player.vx = 0;
+          }
+        }
+
+        player.x += player.vx * dt;
+        player.x = Math.max(16, Math.min(level.length - 48, player.x));
+
+        const solids = [];
+        for (const p of level.pipes) {
+          solids.push({ x: p.x, y: GROUND_Y - p.h, w: p.w, h: p.h, kind: 'pipe' });
+        }
+        for (const b of level.blocks) {
+          solids.push({ x: b.x, y: b.y, w: TILE, h: TILE, kind: 'block', ref: b });
+        }
+
+        for (const s of solids) {
+          if (rectsOverlap(player, s)) {
+            if (player.vx > 0) {
+              player.x = s.x - player.w;
+              player.vx = 0;
+            } else if (player.vx < 0) {
+              player.x = s.x + s.w;
+              player.vx = 0;
+            }
+          }
+        }
+
+        player.vy += 1080 * dt;
+        if (player.vy > 640) player.vy = 640;
+        player.y += player.vy * dt;
+        player.onGround = false;
+
+        for (const s of solids) {
+          if (rectsOverlap(player, s)) {
+            if (player.vy > 0) {
+              player.y = s.y - player.h;
+              player.vy = 0;
+              player.onGround = true;
+              player.coyoteTimer = 0.16;
+              player.airBoostDir = 0;
+            } else if (player.vy < 0) {
+              player.y = s.y + s.h;
+              player.vy = 0;
+              if (s.kind === 'block' && s.ref) {
+                s.ref.bounce = 8;
+                if (s.ref.type === 'question' && !s.ref.hit) {
+                  s.ref.hit = true;
+                  game.coins += 1;
+                  game.score += 100;
+                  SFX.coin();
+                  spawnParticles(s.x + 16, s.y - 6, '#facc15', 10, 120);
+                  addFloatingText(s.x + 16, s.y - 12, '+100', '#fde047');
+                } else {
+                  SFX.bump();
+                  spawnParticles(s.x + 16, s.y + 16, '#d97706', 5, 80);
+                }
+              }
+            }
+          }
+        }
+
+        const footCenter = player.x + player.w / 2;
+        if (player.vy >= 0 && player.y + player.h >= GROUND_Y && player.y + player.h <= GROUND_Y + 24) {
+          if (!isOverPit(footCenter, level)) {
+            player.y = GROUND_Y - player.h;
+            player.vy = 0;
+            player.onGround = true;
+            player.coyoteTimer = 0.16;
+            player.airBoostDir = 0;
+          }
+        }
+
+        if (player.y > VIEW_H + 40) {
+          SFX.hurt();
+          game.lives -= 1;
+          if (game.lives <= 0) {
+            game.status = 'gameOver';
+          } else {
+            player.invulnTimer = 1.6;
+            const safeX = Math.max(90, player.x - 160);
+            resetPlayerPosition(safeX);
+          }
+          return;
+        }
+
+        if (player.onGround && Math.abs(player.vx) > 8) {
+          player.walkAnim += dt * 11;
+        } else {
+          player.walkAnim = 0;
+        }
+
+        for (const c of level.coins) {
+          if (c.collected) continue;
+          const coinBox = { x: c.x - 11, y: c.y - 11, w: 22, h: 22 };
+          if (rectsOverlap(player, coinBox)) {
+            c.collected = true;
+            game.coins += 1;
+            game.score += 50;
+            SFX.coin();
+            spawnParticles(c.x, c.y, '#fde047', 8, 100);
+            addFloatingText(c.x, c.y - 10, '+50', '#fef08a');
+          }
+        }
+
+        for (const e of level.enemies) {
+          if (!e.alive) {
+            if (e.squishTimer > 0) e.squishTimer -= dt;
+            continue;
+          }
+          e.x += e.vx * dt;
+          if (e.x <= e.minX) {
+            e.x = e.minX;
+            e.vx = Math.abs(e.vx);
+          } else if (e.x >= e.maxX) {
+            e.x = e.maxX;
+            e.vx = -Math.abs(e.vx);
+          }
+
+          const enemyBox = { x: e.x + 3, y: e.y + 4, w: 26, h: 26 };
+          if (rectsOverlap(player, enemyBox)) {
+            const playerBottom = player.y + player.h;
+            if (player.vy > 0 && playerBottom <= e.y + 18) {
+              e.alive = false;
+              e.squishTimer = 0.45;
+              player.vy = -310;
+              game.score += 200;
+              SFX.stomp();
+              spawnParticles(e.x + 16, e.y + 16, '#b45309', 10, 120);
+              addFloatingText(e.x + 16, e.y - 8, '+200', '#fda4af');
+            } else {
+              hurtPlayer();
+            }
+          }
+        }
+
+        if (!game.inSubLevel && level.flagX && player.x + player.w >= level.flagX) {
+          game.status = 'stageClear';
+          game.statusTimer = 2.4;
+          game.score += 500;
+          SFX.clear();
+          spawnParticles(level.flagX, GROUND_Y - 120, '#34d399', 24, 180);
+          addFloatingText(level.flagX, GROUND_Y - 140, 'STAGE CLEAR +500!', '#6ee7b7');
+        }
+
+        const targetCam = player.x - VIEW_W * 0.34;
+        const maxCam = Math.max(0, level.length - VIEW_W);
+        const clampedCam = Math.max(0, Math.min(maxCam, targetCam));
+        game.cameraX += (clampedCam - game.cameraX) * Math.min(1, dt * 8);
+      }
+
+      function drawBackdrop(level) {
+        const grad = ctx.createLinearGradient(0, 0, 0, VIEW_H);
+        if (level.theme === 'underground') {
+          grad.addColorStop(0, '#090d16');
+          grad.addColorStop(0.65, '#111827');
+          grad.addColorStop(1, '#1e293b');
+        } else if (level.theme === 'sunset') {
+          grad.addColorStop(0, '#1e1b4b');
+          grad.addColorStop(0.45, '#be185d');
+          grad.addColorStop(0.85, '#fb923c');
+          grad.addColorStop(1, '#fde68a');
+        } else {
+          grad.addColorStop(0, '#38bdf8');
+          grad.addColorStop(0.65, '#bae6fd');
+          grad.addColorStop(1, '#e0f2fe');
+        }
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+
+        if (level.theme === 'underground') {
+          ctx.fillStyle = 'rgba(30, 41, 59, 0.55)';
+          for (let i = 0; i < 10; i++) {
+            const rx = ((i * 220 - game.cameraX * 0.25) % (VIEW_W + 240)) - 120;
+            ctx.beginPath();
+            ctx.moveTo(rx, 0);
+            ctx.lineTo(rx + 60, 58 + (i % 3) * 18);
+            ctx.lineTo(rx + 120, 0);
+            ctx.closePath();
+            ctx.fill();
+          }
+          return;
+        }
+
+        ctx.fillStyle = level.theme === 'sunset' ? 'rgba(88, 28, 135, 0.35)' : 'rgba(14, 165, 233, 0.22)';
+        for (let i = 0; i < 8; i++) {
+          const hx = ((i * 260 - game.cameraX * 0.2) % (VIEW_W + 320)) - 160;
+          ctx.beginPath();
+          ctx.moveTo(hx, GROUND_Y);
+          ctx.quadraticCurveTo(hx + 110, GROUND_Y - 135, hx + 220, GROUND_Y);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+        for (let i = 0; i < 7; i++) {
+          const cx = ((i * 280 - game.cameraX * 0.14) % (VIEW_W + 260)) - 130;
+          const cy = 54 + (i % 3) * 26;
+          ctx.beginPath();
+          ctx.arc(cx, cy, 20, 0, Math.PI * 2);
+          ctx.arc(cx + 22, cy - 6, 25, 0, Math.PI * 2);
+          ctx.arc(cx + 46, cy, 19, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      function drawGround(level) {
+        const startX = Math.floor(game.cameraX / TILE) * TILE;
+        const endX = game.cameraX + VIEW_W + TILE;
+
+        for (let wx = startX; wx <= endX; wx += TILE) {
+          const mid = wx + TILE / 2;
+          if (isOverPit(mid, level)) continue;
+
+          const sx = wx - game.cameraX;
+          const groundH = VIEW_H - GROUND_Y;
+
+          const dirtGrad = ctx.createLinearGradient(0, GROUND_Y, 0, VIEW_H);
+          if (level.theme === 'underground') {
+            dirtGrad.addColorStop(0, '#1e3a8a');
+            dirtGrad.addColorStop(1, '#0f172a');
+          } else {
+            dirtGrad.addColorStop(0, '#b45309');
+            dirtGrad.addColorStop(1, '#78350f');
+          }
+          ctx.fillStyle = dirtGrad;
+          ctx.fillRect(sx, GROUND_Y, TILE + 0.5, groundH);
+
+          ctx.fillStyle = level.theme === 'underground' ? '#3b82f6' : '#22c55e';
+          ctx.fillRect(sx, GROUND_Y, TILE + 0.5, 9);
+          ctx.fillStyle = level.theme === 'underground' ? '#93c5fd' : '#86efac';
+          ctx.fillRect(sx, GROUND_Y, TILE + 0.5, 3);
+
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
+          ctx.fillRect(sx + 6, GROUND_Y + 18, 8, 6);
+          ctx.fillRect(sx + 18, GROUND_Y + 34, 9, 6);
+        }
+
+        for (const p of level.pipes) {
+          if (!p.warpToSub) continue;
+          const px = p.x - game.cameraX;
+          ctx.save();
+          ctx.strokeStyle = '#1c1917';
+          ctx.lineWidth = 2.2;
+          ctx.lineCap = 'round';
+
+          ctx.beginPath();
+          ctx.moveTo(px + 12, GROUND_Y + 2);
+          ctx.lineTo(px + 20, GROUND_Y + 16);
+          ctx.lineTo(px + 14, GROUND_Y + 29);
+          ctx.lineTo(px + 24, GROUND_Y + 44);
+
+          ctx.moveTo(px + p.w - 14, GROUND_Y + 2);
+          ctx.lineTo(px + p.w - 22, GROUND_Y + 18);
+          ctx.lineTo(px + p.w - 13, GROUND_Y + 33);
+          ctx.lineTo(px + p.w - 19, GROUND_Y + 46);
+
+          ctx.moveTo(px + p.w / 2, GROUND_Y + 6);
+          ctx.lineTo(px + p.w / 2 - 6, GROUND_Y + 22);
+          ctx.lineTo(px + p.w / 2 + 5, GROUND_Y + 38);
+          ctx.stroke();
+
+          ctx.fillStyle = '#451a03';
+          ctx.fillRect(px + 16, GROUND_Y + 12, 5, 4);
+          ctx.fillRect(px + p.w - 21, GROUND_Y + 22, 6, 4);
+          ctx.restore();
+        }
+      }
+
+      function drawPipes(level) {
+        for (const p of level.pipes) {
+          const sx = p.x - game.cameraX;
+          const sy = GROUND_Y - p.h;
+          const lipH = 18;
+
+          const bodyGrad = ctx.createLinearGradient(sx, 0, sx + p.w, 0);
+          if (p.warpToSub) {
+            bodyGrad.addColorStop(0, '#15803d');
+            bodyGrad.addColorStop(0.3, '#4ade80');
+            bodyGrad.addColorStop(0.75, '#16a34a');
+            bodyGrad.addColorStop(1, '#14532d');
+          } else if (p.exitToOverworld) {
+            bodyGrad.addColorStop(0, '#b45309');
+            bodyGrad.addColorStop(0.3, '#facc15');
+            bodyGrad.addColorStop(0.75, '#eab308');
+            bodyGrad.addColorStop(1, '#713f12');
+          } else {
+            bodyGrad.addColorStop(0, '#166534');
+            bodyGrad.addColorStop(0.3, '#22c55e');
+            bodyGrad.addColorStop(0.8, '#15803d');
+            bodyGrad.addColorStop(1, '#052e16');
+          }
+
+          ctx.fillStyle = bodyGrad;
+          ctx.fillRect(sx + 4, sy + lipH, p.w - 8, p.h - lipH);
+          ctx.strokeStyle = '#052e16';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(sx + 4, sy + lipH, p.w - 8, p.h - lipH);
+
+          ctx.fillStyle = bodyGrad;
+          ctx.fillRect(sx, sy, p.w, lipH);
+          ctx.strokeRect(sx, sy, p.w, lipH);
+
+          if (p.warpToSub) {
+            ctx.strokeStyle = '#052e16';
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.moveTo(sx + 18, sy + p.h);
+            ctx.lineTo(sx + 23, sy + p.h - 11);
+            ctx.lineTo(sx + 19, sy + p.h - 19);
+            ctx.moveTo(sx + p.w - 18, sy + p.h);
+            ctx.lineTo(sx + p.w - 23, sy + p.h - 12);
+            ctx.stroke();
+          }
+        }
+      }
+
+      function drawBlocks(level) {
+        for (const b of level.blocks) {
+          const sx = b.x - game.cameraX;
+          const sy = b.y - b.bounce;
+
+          if (b.type === 'question') {
+            ctx.fillStyle = b.hit ? '#64748b' : '#f59e0b';
+            ctx.fillRect(sx, sy, TILE, TILE);
+            ctx.strokeStyle = '#451a03';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(sx, sy, TILE, TILE);
+
+            if (!b.hit) {
+              ctx.fillStyle = '#fef08a';
+              ctx.fillRect(sx + 3, sy + 3, TILE - 6, 3);
+              ctx.fillStyle = '#78350f';
+              ctx.font = '900 19px Inter, sans-serif';
+              ctx.textAlign = 'center';
+              ctx.fillText('?', sx + TILE / 2, sy + 23);
+            }
+          } else {
+            ctx.fillStyle = level.theme === 'underground' ? '#2563eb' : '#c2410c';
+            ctx.fillRect(sx, sy, TILE, TILE);
+            ctx.strokeStyle = '#431407';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(sx, sy, TILE, TILE);
+
+            ctx.beginPath();
+            ctx.moveTo(sx, sy + 16);
+            ctx.lineTo(sx + TILE, sy + 16);
+            ctx.moveTo(sx + 16, sy);
+            ctx.lineTo(sx + 16, sy + 16);
+            ctx.moveTo(sx + 8, sy + 16);
+            ctx.lineTo(sx + 8, sy + TILE);
+            ctx.stroke();
+          }
+        }
+      }
+
+      function drawCoins(level, timeSec) {
+        const pulse = Math.abs(Math.cos(timeSec * 4.5));
+        for (const c of level.coins) {
+          if (c.collected) continue;
+          const sx = c.x - game.cameraX;
+          const bobY = c.y + Math.sin(timeSec * 4 + c.x * 0.05) * 3;
+          const rx = Math.max(3, 10 * pulse);
+
+          ctx.save();
+          ctx.fillStyle = '#facc15';
+          ctx.strokeStyle = '#854d0e';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(sx, bobY, rx, 12, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      function drawEnemies(level, timeSec) {
+        for (const e of level.enemies) {
+          if (!e.alive && e.squishTimer <= 0) continue;
+          const sx = e.x - game.cameraX;
+          const sy = e.y;
+
+          if (!e.alive) {
+            ctx.fillStyle = '#78350f';
+            ctx.fillRect(sx + 2, sy + 22, 28, 10);
+            continue;
+          }
+
+          const step = Math.sin(timeSec * 10 + e.x) * 2;
+          ctx.fillStyle = '#9a3412';
+          ctx.beginPath();
+          ctx.arc(sx + 16, sy + 14, 14, Math.PI, 0);
+          ctx.lineTo(sx + 30, sy + 20);
+          ctx.lineTo(sx + 2, sy + 20);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = '#fed7aa';
+          ctx.fillRect(sx + 8, sy + 20, 16, 8);
+          ctx.fillStyle = '#1c1917';
+          ctx.fillRect(sx + 5, sy + 27 + step, 9, 5);
+          ctx.fillRect(sx + 18, sy + 27 - step, 9, 5);
+
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(sx + 9, sy + 11, 5, 6);
+          ctx.fillRect(sx + 18, sy + 11, 5, 6);
+          ctx.fillStyle = '#000000';
+          ctx.fillRect(sx + 11, sy + 13, 2, 4);
+          ctx.fillRect(sx + 19, sy + 13, 2, 4);
+        }
+      }
+
+      function drawGoal(level) {
+        if (game.inSubLevel || !level.flagX) return;
+        const fx = level.flagX - game.cameraX;
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(fx, GROUND_Y - 170, 5, 170);
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.arc(fx + 2.5, GROUND_Y - 174, 7, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#10b981';
+        ctx.beginPath();
+        ctx.moveTo(fx + 5, GROUND_Y - 166);
+        ctx.lineTo(fx + 48, GROUND_Y - 148);
+        ctx.lineTo(fx + 5, GROUND_Y - 130);
+        ctx.closePath();
+        ctx.fill();
+
+        const cx = fx + 75;
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(cx, GROUND_Y - 88, 76, 88);
+        ctx.fillRect(cx + 14, GROUND_Y - 118, 48, 30);
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(cx + 38, GROUND_Y - 22, 14, Math.PI, 0);
+        ctx.lineTo(cx + 52, GROUND_Y);
+        ctx.lineTo(cx + 24, GROUND_Y);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      function drawPlayer() {
+        if (player.invulnTimer > 0 && Math.floor(player.invulnTimer * 14) % 2 === 0) {
+          return;
+        }
+
+        const sx = player.x - game.cameraX;
+        const sy = player.y;
+        const h = player.h;
+
+        ctx.save();
+        ctx.translate(sx + player.w / 2, sy + h / 2);
+        ctx.scale(player.facing, 1);
+
+        const top = -h / 2;
+        const swing = player.onGround ? Math.sin(player.walkAnim) * 4 : 3;
+
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(-11, top, 22, 8);
+        ctx.fillRect(-9, top + 5, 24, 4);
+
+        ctx.fillStyle = '#fed7aa';
+        ctx.fillRect(-9, top + 9, 19, 11);
+
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(4, top + 11, 3, 4);
+        ctx.fillRect(2, top + 16, 9, 3);
+
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(-10, top + 20, 20, h - 28);
+        ctx.fillStyle = '#2563eb';
+        ctx.fillRect(-8, top + 22, 16, h - 28);
+
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(-4, top + 24, 3, 3);
+        ctx.fillRect(3, top + 24, 3, 3);
+
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(-10 - swing * 0.5, top + h - 6, 9, 6);
+        ctx.fillRect(2 + swing * 0.5, top + h - 6, 9, 6);
+
+        ctx.restore();
+      }
+
+      function drawHUD(level) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+        ctx.beginPath();
+        ctx.roundRect(14, 14, VIRTUAL_W - 28, 44, 14);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.font = '700 16px Inter, sans-serif';
+        ctx.textAlign = 'left';
+        let hearts = '';
+        for (let i = 0; i < 5; i++) {
+          hearts += i < game.lives ? '❤️ ' : '🖤 ';
+        }
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText(hearts.trim(), 28, 42);
+
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '800 15px Inter, sans-serif';
+        ctx.fillText(level.name, VIRTUAL_W / 2, 42);
+
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#fde047';
+        ctx.font = '800 15px Inter, sans-serif';
+        ctx.fillText(`🪙 ${game.coins}   ⭐ ${game.score}`, VIRTUAL_W - 28, 42);
+        ctx.restore();
+
+        if (game.status === 'stageClear') {
+          drawOverlay('🎉 STAGE CLEAR!', '다음 스테이지로 이동합니다...');
+        } else if (game.status === 'gameOver') {
+          drawOverlay('💥 GAME OVER', '점프(jump) 동작 또는 다시하기 버튼으로 재시작');
+        } else if (game.status === 'allClear') {
+          drawOverlay('🏆 ALL STAGES CLEAR!', `최종 점수: ${game.score}점 · 점프 동작으로 다시 플레이`);
+        }
+      }
+
+      function drawOverlay(title, subtitle) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.68)';
+        ctx.fillRect(0, 0, VIRTUAL_W, VIRTUAL_H);
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+        ctx.beginPath();
+        ctx.roundRect(VIRTUAL_W / 2 - 240, VIRTUAL_H / 2 - 68, 480, 136, 20);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(52, 211, 153, 0.45)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 30px Inter, sans-serif';
+        ctx.fillText(title, VIRTUAL_W / 2, VIRTUAL_H / 2 - 10);
+
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '600 15px Inter, sans-serif';
+        ctx.fillText(subtitle, VIRTUAL_W / 2, VIRTUAL_H / 2 + 28);
+        ctx.restore();
+      }
+
+      function render(timeSec) {
+        const level = getCurrentLevel();
+
+        ctx.save();
+        ctx.scale(WORLD_ZOOM, WORLD_ZOOM);
+        drawBackdrop(level);
+        drawGround(level);
+        drawGoal(level);
+        drawPipes(level);
+        drawBlocks(level);
+        drawCoins(level, timeSec);
+        drawEnemies(level, timeSec);
+        drawPlayer();
+
+        for (const p of game.particles) {
+          ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+          ctx.fillStyle = p.color;
+          ctx.fillRect(p.x - game.cameraX, p.y, p.size, p.size);
+        }
+        ctx.globalAlpha = 1;
+
+        for (const ft of game.floatingTexts) {
+          ctx.globalAlpha = Math.min(1, ft.life * 1.4);
+          ctx.fillStyle = ft.color;
+          ctx.font = '800 14px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(ft.text, ft.x - game.cameraX, ft.y);
+        }
+        ctx.globalAlpha = 1;
+        ctx.restore();
+
+        drawHUD(level);
+      }
+
+      function resizeCanvas() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = VIRTUAL_W * dpr;
+        canvas.height = VIRTUAL_H * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      window.addEventListener('resize', resizeCanvas);
+
+      let lastTime = 0;
+      function gameLoop(timestamp) {
+        if (!lastTime) lastTime = timestamp;
+        const dt = Math.min(0.05, (timestamp - lastTime) / 1000);
+        lastTime = timestamp;
+
+        update(dt);
+        render(timestamp / 1000);
+        requestAnimationFrame(gameLoop);
+      }
+
+      window.onload = function () {
+        resizeCanvas();
+        resetMarioWorld('ready');
+        requestAnimationFrame(gameLoop);
+      };
+    })();
+  </script>
+</body>
+</html>
